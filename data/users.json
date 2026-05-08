@@ -10,6 +10,12 @@
     "pin": "1480",
     "verkstedId": "B480",
     "navn": "Møller Bil Kongsvinger"
+  },
+  {
+    "brukernavn": "B370",
+    "pin": "1370",
+    "verkstedId": "B370",
+    "navn": "Møller Bil Hamar"
   }
 ]
 
