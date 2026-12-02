@@ -36,12 +36,21 @@ th {
 .gronn { background: #1e7f43; }
 .gul   { background: #c9a227; color: black; }
 .rod   { background: #9c1f1f; }
+
+#feil {
+  text-align: center;
+  margin: 30px;
+  color: #ffb3b3;
+  font-size: 20px;
+}
 </style>
 </head>
 
 <body>
 
 <h1>Ventekunder</h1>
+
+<div id="feil"></div>
 
 <table>
 <thead>
@@ -59,19 +68,35 @@ th {
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
-const socket = io();
-const verkstedId = new URLSearchParams(location.search).get("verksted");
+const token = new URLSearchParams(location.search).get("token");
+let socket = null;
 let kunder = [];
 
-/* 🔑 JOIN PÅ RECONNECT */
-socket.on("connect", () => {
-  socket.emit("join", verkstedId);
-});
+if (!token) {
+  document.getElementById("feil").textContent =
+    "Ugyldig visningslenke. Kontakt verkstedet.";
+} else {
+  socket = io({
+    auth: {
+      displayToken: token
+    }
+  });
 
-socket.on("oppdater", data => {
-  kunder = data;
-  render();
-});
+  socket.on("connect", () => {
+    document.getElementById("feil").textContent = "";
+    socket.emit("join");
+  });
+
+  socket.on("connect_error", () => {
+    document.getElementById("feil").textContent =
+      "Kunne ikke koble til visningen. Kontroller visningslenken.";
+  });
+
+  socket.on("oppdater", data => {
+    kunder = data;
+    render();
+  });
+}
 
 setInterval(render, 30000);
 
@@ -85,7 +110,8 @@ function render() {
     if (k.klarTid) {
       const [h, m] = k.klarTid.split(":");
       const klar = new Date();
-      klar.setHours(h, m, 0, 0);
+      klar.setHours(Number(h), Number(m), 0, 0);
+
       const diff = (klar - Date.now()) / 60000;
 
       if (diff < 0) cls = "rod";
@@ -94,14 +120,30 @@ function render() {
 
     const tr = document.createElement("tr");
     tr.className = cls;
-    tr.innerHTML = `
-      <td>${k.ordre || ""}</td>
-      <td>${k.navn}</td>
-      <td>${k.regnr}</td>
-      <td><strong>${k.mekaniker || ""}</strong></td>
-      <td>${Math.floor((Date.now() - k.startTid) / 60000)} min</td>
-      <td>${k.klarTid || ""}</td>
-    `;
+
+    const verdier = [
+      k.ordre || "",
+      k.navn || "",
+      k.regnr || "",
+      k.mekaniker || "",
+      `${Math.floor((Date.now() - Number(k.startTid || Date.now())) / 60000)} min`,
+      k.klarTid || ""
+    ];
+
+    verdier.forEach((verdi, index) => {
+      const td = document.createElement("td");
+
+      if (index === 3) {
+        const strong = document.createElement("strong");
+        strong.textContent = verdi;
+        td.appendChild(strong);
+      } else {
+        td.textContent = verdi;
+      }
+
+      tr.appendChild(td);
+    });
+
     tbody.appendChild(tr);
   });
 }
@@ -109,7 +151,6 @@ function render() {
 
 </body>
 </html>
-
 
 
 
