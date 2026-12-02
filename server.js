@@ -17,9 +17,7 @@ if (IS_PRODUCTION && !process.env.SESSION_SECRET) {
   throw new Error("SESSION_SECRET må settes i produksjon.");
 }
 
-if (IS_PRODUCTION) {
-  app.set("trust proxy", 1);
-}
+if (IS_PRODUCTION) app.set("trust proxy", 1);
 
 app.use(express.json({ limit: "50kb" }));
 
@@ -38,8 +36,6 @@ const sessionMiddleware = session({
 });
 
 app.use(sessionMiddleware);
-
-/* SOCKET.IO BRUKER SAMME SESSION SOM EXPRESS */
 io.engine.use(sessionMiddleware);
 
 /* DATA */
@@ -61,7 +57,7 @@ const save = (p, data) => {
 let kunder = load(DATA_PATH);
 let users = load(USERS_PATH);
 
-/* SØRG FOR AT HVERT VERKSTED HAR EN EGEN VISNINGSNØKKEL */
+/* EGEN VISNINGSNØKKEL PER VERKSTED */
 function lagVisningsnokler() {
   const tokensByWorkshop = new Map();
   let changed = false;
@@ -87,48 +83,60 @@ function lagVisningsnokler() {
     }
   }
 
-  if (changed) {
-    save(USERS_PATH, users);
-  }
+  if (changed) save(USERS_PATH, users);
 }
 
 lagVisningsnokler();
 
-/* ENKEL BEGRENSNING AV LOGIN-FORSØK */
+/* LOGIN-BEGRENSNING */
 const loginAttempts = new Map();
 
-function loginBlocked(ip) {
-  const entry = loginAttempts.get(ip);
+function isRateLimited(store, ip, limit, windowMs) {
+  const entry = store.get(ip);
   if (!entry) return false;
 
-  if (Date.now() - entry.started > 15 * 60 * 1000) {
-    loginAttempts.delete(ip);
+  if (Date.now() - entry.started > windowMs) {
+    store.delete(ip);
     return false;
   }
-
-  return entry.count >= 10;
+  return entry.count >= limit;
 }
 
-function registerLoginFailure(ip) {
-  let entry = loginAttempts.get(ip);
-
-  if (!entry || Date.now() - entry.started > 15 * 60 * 1000) {
+function addRateLimitFailure(store, ip, windowMs) {
+  let entry = store.get(ip);
+  if (!entry || Date.now() - entry.started > windowMs) {
     entry = { started: Date.now(), count: 0 };
   }
-
   entry.count++;
-  loginAttempts.set(ip, entry);
+  store.set(ip, entry);
 }
 
-function clearLoginFailures(ip) {
-  loginAttempts.delete(ip);
+function clearRateLimit(store, ip) {
+  store.delete(ip);
 }
 
-/* BUILD / ABOUT INFO */
+/* TV-KODER: ENGANGSKODER, 10 MINUTTERS LEVETID */
+const tvPairingCodes = new Map();
+const tvPairAttempts = new Map();
+const TV_CODE_TTL_MS = 10 * 60 * 1000;
+const TV_PAIR_WINDOW_MS = 15 * 60 * 1000;
+
+function hashCode(code) {
+  return crypto.createHash("sha256").update(code).digest("hex");
+}
+
+function cleanupTvCodes() {
+  const now = Date.now();
+  for (const [hash, entry] of tvPairingCodes.entries()) {
+    if (entry.expiresAt <= now) tvPairingCodes.delete(hash);
+  }
+}
+
+/* ABOUT */
 app.get("/about", (req, res) => {
   res.json({
     app: "Venteliste",
-    build: "v1.0.0",
+    build: "v1.1.0",
     author: "Marius Bonsak",
     contact: "mariusbonsak@gmail.com",
     year: new Date().getFullYear()
@@ -139,7 +147,7 @@ app.get("/about", (req, res) => {
 app.post("/login", (req, res) => {
   const ip = req.ip;
 
-  if (loginBlocked(ip)) {
+  if (isRateLimited(loginAttempts, ip, 10, 15 * 60 * 1000)) {
     return res.status(429).json({
       error: "For mange innloggingsforsøk. Prøv igjen om 15 minutter."
     });
@@ -154,25 +162,19 @@ app.post("/login", (req, res) => {
   );
 
   if (!user || !user.verkstedId) {
-    registerLoginFailure(ip);
+    addRateLimitFailure(loginAttempts, ip, 15 * 60 * 1000);
     return res.status(401).json({ error: "Feil brukernavn eller PIN." });
   }
 
-  clearLoginFailures(ip);
+  clearRateLimit(loginAttempts, ip);
 
-  /* NY SESSION-ID VED INNLOGGING */
   req.session.regenerate(err => {
-    if (err) {
-      return res.status(500).json({ error: "Kunne ikke starte sesjon." });
-    }
+    if (err) return res.status(500).json({ error: "Kunne ikke starte sesjon." });
 
     req.session.verkstedId = user.verkstedId;
 
     req.session.save(err => {
-      if (err) {
-        return res.status(500).json({ error: "Kunne ikke lagre sesjon." });
-      }
-
+      if (err) return res.status(500).json({ error: "Kunne ikke lagre sesjon." });
       res.json({ verkstedId: user.verkstedId });
     });
   });
@@ -180,58 +182,115 @@ app.post("/login", (req, res) => {
 
 /* SESSION CHECK */
 app.get("/session", (req, res) => {
-  if (!req.session.verkstedId) {
-    return res.status(401).end();
-  }
-
+  if (!req.session.verkstedId) return res.status(401).end();
   res.json({ verkstedId: req.session.verkstedId });
 });
 
-/* HENT HEMMELIG VISNINGSLENKE – KREVER INNLOGGING */
+/* EKSISTERENDE HEMMELIG VISNINGSLENKE */
 app.get("/display-link", (req, res) => {
   const verkstedId = req.session.verkstedId;
+  if (!verkstedId) return res.status(401).json({ error: "Ikke innlogget." });
 
-  if (!verkstedId) {
-    return res.status(401).json({ error: "Ikke innlogget." });
-  }
-
-  const user = users.find(u => u.verkstedId === verkstedId);
-
-  if (!user || !user.displayToken) {
-    return res.status(404).json({ error: "Fant ingen visningsnøkkel." });
-  }
+  const user = users.find(u => u.verkstedId === verkstedId && u.displayToken);
+  if (!user) return res.status(404).json({ error: "Fant ingen visningsnøkkel." });
 
   res.json({
     url: `${req.protocol}://${req.get("host")}/storskjerm.html?token=${encodeURIComponent(user.displayToken)}`
   });
 });
 
+/* ADMIN BER OM EN NY ENGANGSKODE */
+app.post("/tv-code", (req, res) => {
+  const verkstedId = req.session.verkstedId;
+  if (!verkstedId) return res.status(401).json({ error: "Du må være innlogget." });
+
+  const user = users.find(u => u.verkstedId === verkstedId && u.displayToken);
+  if (!user) return res.status(404).json({ error: "Fant ingen visningsnøkkel for verkstedet." });
+
+  cleanupTvCodes();
+
+  // Unngå aktive duplikatkoder.
+  let code;
+  let codeHash;
+  do {
+    code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+    codeHash = hashCode(code);
+  } while (tvPairingCodes.has(codeHash));
+
+  tvPairingCodes.set(codeHash, {
+    verkstedId,
+    expiresAt: Date.now() + TV_CODE_TTL_MS
+  });
+
+  res.json({
+    code,
+    expiresInSeconds: TV_CODE_TTL_MS / 1000,
+    tvUrl: `${req.protocol}://${req.get("host")}/tv`
+  });
+});
+
+/* TV SKRIVER INN ENGANGSKODE OG FÅR VISNINGSNØKKEL */
+app.post("/tv/pair", (req, res) => {
+  const ip = req.ip;
+
+  if (isRateLimited(tvPairAttempts, ip, 10, TV_PAIR_WINDOW_MS)) {
+    return res.status(429).json({
+      error: "For mange kodeforsøk. Vent 15 minutter før du prøver igjen."
+    });
+  }
+
+  const code = String(req.body?.code || "").trim();
+  if (!/^\d{6}$/.test(code)) {
+    addRateLimitFailure(tvPairAttempts, ip, TV_PAIR_WINDOW_MS);
+    return res.status(400).json({ error: "Skriv inn den sekssifrede TV-koden." });
+  }
+
+  cleanupTvCodes();
+  const codeHash = hashCode(code);
+  const pairing = tvPairingCodes.get(codeHash);
+
+  if (!pairing || pairing.expiresAt <= Date.now()) {
+    addRateLimitFailure(tvPairAttempts, ip, TV_PAIR_WINDOW_MS);
+    return res.status(401).json({ error: "Koden er ugyldig eller har utløpt." });
+  }
+
+  const user = users.find(u =>
+    u.verkstedId === pairing.verkstedId && u.displayToken
+  );
+
+  // Koden brukes én gang, også dersom verkstedets token mangler.
+  tvPairingCodes.delete(codeHash);
+
+  if (!user) {
+    return res.status(404).json({ error: "Fant ikke visningstilgang for verkstedet." });
+  }
+
+  clearRateLimit(tvPairAttempts, ip);
+  res.json({ displayToken: user.displayToken });
+});
+
+/* TV-SIDE */
+app.get("/tv", (req, res) => {
+  res.sendFile(path.join(__dirname, "public", "tv.html"));
+});
+
 /* LOGOUT */
 app.post("/logout", (req, res) => {
-  const sessionRoom = req.sessionID
-    ? `session:${req.sessionID}`
-    : null;
+  const sessionRoom = req.sessionID ? `session:${req.sessionID}` : null;
 
   req.session.destroy(err => {
-    if (sessionRoom) {
-      io.in(sessionRoom).disconnectSockets(true);
-    }
-
+    if (sessionRoom) io.in(sessionRoom).disconnectSockets(true);
     res.clearCookie("venteliste.sid");
 
-    if (err) {
-      return res.status(500).json({ error: "Kunne ikke logge ut." });
-    }
-
+    if (err) return res.status(500).json({ error: "Kunne ikke logge ut." });
     res.json({ ok: true });
   });
 });
 
-/* SOCKET.IO – KONTROLLER TILGANG FØR TILKOBLING */
+/* SOCKET.IO-TILGANG */
 io.use((socket, next) => {
   const session = socket.request.session;
 
-  /* ADMIN: GYLDIG INNLOGGET SESSION */
   if (session && session.verkstedId) {
     socket.data.role = "admin";
     socket.data.verkstedId = session.verkstedId;
@@ -239,12 +298,10 @@ io.use((socket, next) => {
     return next();
   }
 
-  /* STORSKJERM: GYLDIG VISNINGSNØKKEL */
   const token = socket.handshake.auth?.displayToken;
 
   if (typeof token === "string" && token.length === 64) {
     const user = users.find(u => u.displayToken === token);
-
     if (user) {
       socket.data.role = "display";
       socket.data.verkstedId = user.verkstedId;
@@ -258,7 +315,6 @@ io.use((socket, next) => {
 /* SOCKET-HENDELSER */
 io.on("connection", socket => {
   const verkstedId = socket.data.verkstedId;
-
   socket.join(verkstedId);
 
   if (socket.data.role === "admin" && socket.data.sessionID) {
@@ -266,19 +322,11 @@ io.on("connection", socket => {
   }
 
   function sendOppdatering() {
-    socket.emit(
-      "oppdater",
-      kunder.filter(k => k.verkstedId === verkstedId)
-    );
+    socket.emit("oppdater", kunder.filter(k => k.verkstedId === verkstedId));
   }
 
-  /* BEHOLD JOIN-FUNKSJONEN FOR EKSISTERENDE KLIENTER.
-     ID-EN FRA NETTLESEREN BRUKES IKKE. */
-  socket.on("join", () => {
-    sendOppdatering();
-  });
+  socket.on("join", () => sendOppdatering());
 
-  /* KUN ADMIN KAN LEGGE TIL */
   socket.on("nyKunde", kunde => {
     if (socket.data.role !== "admin") return;
     if (!kunde || typeof kunde !== "object") return;
@@ -306,62 +354,44 @@ io.on("connection", socket => {
 
     try {
       save(DATA_PATH, kunder);
-      io.to(verkstedId).emit(
-        "oppdater",
-        kunder.filter(k => k.verkstedId === verkstedId)
-      );
+      io.to(verkstedId).emit("oppdater", kunder.filter(k => k.verkstedId === verkstedId));
     } catch (err) {
       console.error("Kunne ikke lagre kunde:", err);
     }
   });
 
-  /* KUN ADMIN KAN SLETTE – KUN EGNE KUNDER */
   socket.on("fjernKunde", data => {
     if (socket.data.role !== "admin") return;
 
     const id = String(data?.id || "");
-    const index = kunder.findIndex(
-      k => k.id === id && k.verkstedId === verkstedId
-    );
-
+    const index = kunder.findIndex(k => k.id === id && k.verkstedId === verkstedId);
     if (index === -1) return;
 
     kunder.splice(index, 1);
 
     try {
       save(DATA_PATH, kunder);
-      io.to(verkstedId).emit(
-        "oppdater",
-        kunder.filter(k => k.verkstedId === verkstedId)
-      );
+      io.to(verkstedId).emit("oppdater", kunder.filter(k => k.verkstedId === verkstedId));
     } catch (err) {
       console.error("Kunne ikke slette kunde:", err);
     }
   });
 
-  /* KUN ADMIN KAN ENDRE TID – KUN EGNE KUNDER */
   socket.on("redigerTid", data => {
     if (socket.data.role !== "admin") return;
 
     const id = String(data?.id || "");
     const klarTid = String(data?.klarTid || "");
-
     if (!/^\d{2}:\d{2}$/.test(klarTid)) return;
 
-    const kunde = kunder.find(
-      k => k.id === id && k.verkstedId === verkstedId
-    );
-
+    const kunde = kunder.find(k => k.id === id && k.verkstedId === verkstedId);
     if (!kunde) return;
 
     kunde.klarTid = klarTid;
 
     try {
       save(DATA_PATH, kunder);
-      io.to(verkstedId).emit(
-        "oppdater",
-        kunder.filter(k => k.verkstedId === verkstedId)
-      );
+      io.to(verkstedId).emit("oppdater", kunder.filter(k => k.verkstedId === verkstedId));
     } catch (err) {
       console.error("Kunne ikke endre kundetid:", err);
     }
@@ -374,4 +404,3 @@ app.use(express.static(path.join(__dirname, "public")));
 server.listen(PORT, () => {
   console.log(`Venteliste kjører på port ${PORT}`);
 });
-
