@@ -132,8 +132,8 @@ th { background: #e9ecef; }
 <div class="login-box">
   <div class="login-card">
     <h2>Venteliste</h2>
-    <input id="bruker" placeholder="Brukernavn">
-    <input id="pin" type="password" placeholder="PIN">
+    <input id="bruker" placeholder="Brukernavn" autocomplete="username">
+    <input id="pin" type="password" placeholder="PIN" autocomplete="current-password">
     <button onclick="login()">Logg inn</button>
   </div>
   <div class="about-link" onclick="openAbout()">Om systemet</div>
@@ -187,31 +187,52 @@ th { background: #e9ecef; }
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
-const socket = io();
+let socket = null;
 let verkstedId = "";
 let sisteData = [];
+
+const el = id => document.getElementById(id);
 
 /* ABOUT */
 function openAbout() {
   fetch("/about")
     .then(r => r.json())
     .then(d => {
-      aboutText.innerHTML = `
+      el("aboutText").innerHTML = `
         Build: ${d.build}<br>
         © ${d.year} ${d.author}<br>
         <a href="mailto:${d.contact}">${d.contact}</a>
       `;
-      aboutModal.style.display = "flex";
-    });
+      el("aboutModal").style.display = "flex";
+    })
+    .catch(() => alert("Kunne ikke hente informasjon."));
 }
+
 function closeAbout() {
-  aboutModal.style.display = "none";
+  el("aboutModal").style.display = "none";
 }
 
 /* SOCKET */
-socket.on("connect", () => {
-  if (verkstedId) socket.emit("join", verkstedId);
-});
+function connectSocket() {
+  if (socket) {
+    socket.disconnect();
+  }
+
+  socket = io();
+
+  socket.on("connect", () => {
+    socket.emit("join");
+  });
+
+  socket.on("oppdater", data => {
+    sisteData = data;
+    render();
+  });
+
+  socket.on("connect_error", () => {
+    console.warn("Kunne ikke koble til Venteliste.");
+  });
+}
 
 /* AUTOLOGIN */
 fetch("/session")
@@ -219,95 +240,174 @@ fetch("/session")
   .then(d => start(d.verkstedId))
   .catch(() => {});
 
+/* LOGIN */
 function login() {
   fetch("/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ brukernavn: bruker.value, pin: pin.value })
+    body: JSON.stringify({
+      brukernavn: el("bruker").value,
+      pin: el("pin").value
+    })
   })
-  .then(r => r.json())
+  .then(async r => {
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "Feil brukernavn eller PIN.");
+    return data;
+  })
   .then(d => start(d.verkstedId))
-  .catch(() => alert("Feil login"));
+  .catch(err => alert(err.message));
 }
 
+/* LOGOUT */
 function logout() {
-  fetch("/logout", { method: "POST" }).then(() => location.reload());
+  fetch("/logout", { method: "POST" })
+    .finally(() => location.reload());
 }
 
+/* START */
 function start(id) {
   verkstedId = id;
+
+  el("login")?.style && (el("login").style.display = "none");
   document.querySelector(".login-box").style.display = "none";
   document.querySelector(".app").style.display = "block";
-  socket.emit("join", verkstedId);
+
+  connectSocket();
 }
 
+/* ÅPNE STORSKJERM */
 function openScreen() {
-  window.open(`/storskjerm.html?verksted=${verkstedId}`, "_blank");
+  const newWindow = window.open("about:blank", "_blank");
+
+  if (!newWindow) {
+    alert("Nettleseren blokkerte åpning av storskjermen. Tillat popup-vinduer.");
+    return;
+  }
+
+  fetch("/display-link")
+    .then(async r => {
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || "Kunne ikke hente visningslenke.");
+      return data;
+    })
+    .then(data => {
+      newWindow.location.href = data.url;
+    })
+    .catch(err => {
+      newWindow.close();
+      alert(err.message);
+    });
 }
 
+/* LEGG TIL KUNDE */
 function leggTil() {
+  if (!socket || !socket.connected) {
+    alert("Ikke tilkoblet serveren. Prøv igjen om litt.");
+    return;
+  }
+
   socket.emit("nyKunde", {
     id: Date.now().toString(),
-    verkstedId,
-    ordre: ordre.value,
-    navn: navn.value,
-    regnr: regnr.value,
-    mekaniker: mekaniker.value.toUpperCase(),
-    klarTid: klarTid.value,
+    ordre: el("ordre").value,
+    navn: el("navn").value,
+    regnr: el("regnr").value,
+    mekaniker: el("mekaniker").value.toUpperCase(),
+    klarTid: el("klarTid").value,
     startTid: Date.now()
   });
-  mekaniker.value = "";
+
+  el("mekaniker").value = "";
 }
 
+/* REDIGER TID */
 function redigerTid(id) {
   const nyTid = prompt("Ny forventet klar (HH:MM)");
-  if (nyTid) socket.emit("redigerTid", { id, verkstedId, klarTid: nyTid });
+
+  if (nyTid && /^\d{2}:\d{2}$/.test(nyTid)) {
+    socket.emit("redigerTid", { id, klarTid: nyTid });
+  } else if (nyTid) {
+    alert("Skriv tiden i formatet HH:MM.");
+  }
 }
 
+/* FJERN KUNDE */
 function fjern(id) {
-  socket.emit("fjernKunde", { id, verkstedId });
+  if (confirm("Vil du fjerne denne kunden fra ventelisten?")) {
+    socket.emit("fjernKunde", { id });
+  }
 }
 
-socket.on("oppdater", data => {
-  sisteData = data;
-  render();
-});
-
+/* VIS KUNDER */
 setInterval(render, 30000);
 
 function render() {
-  liste.innerHTML = "";
+  const tbody = el("liste");
+  tbody.innerHTML = "";
+
   sisteData.forEach(k => {
     let cls = "gronn";
+
     if (k.klarTid) {
-      const [h,m] = k.klarTid.split(":");
+      const [h, m] = k.klarTid.split(":");
       const klar = new Date();
-      klar.setHours(h,m,0,0);
+      klar.setHours(Number(h), Number(m), 0, 0);
+
       const diff = (klar - Date.now()) / 60000;
+
       if (diff < 0) cls = "rod";
       else if (diff <= 30) cls = "gul";
     }
 
-    liste.innerHTML += `
-      <tr class="${cls}">
-        <td>${k.ordre||""}</td>
-        <td>${k.navn}</td>
-        <td>${k.regnr}</td>
-        <td><strong>${k.mekaniker||""}</strong></td>
-        <td>${Math.floor((Date.now()-k.startTid)/60000)} min</td>
-        <td>${k.klarTid||""}</td>
-        <td>
-          <button onclick="redigerTid('${k.id}')">✏️</button>
-          <button onclick="fjern('${k.id}')">❌</button>
-        </td>
-      </tr>`;
+    const tr = document.createElement("tr");
+    tr.className = cls;
+
+    const verdier = [
+      k.ordre || "",
+      k.navn || "",
+      k.regnr || "",
+      k.mekaniker || "",
+      `${Math.floor((Date.now() - Number(k.startTid || Date.now())) / 60000)} min`,
+      k.klarTid || ""
+    ];
+
+    verdier.forEach((verdi, index) => {
+      const td = document.createElement("td");
+
+      if (index === 3) {
+        const strong = document.createElement("strong");
+        strong.textContent = verdi;
+        td.appendChild(strong);
+      } else {
+        td.textContent = verdi;
+      }
+
+      tr.appendChild(td);
+    });
+
+    const handling = document.createElement("td");
+
+    const rediger = document.createElement("button");
+    rediger.textContent = "✏️";
+    rediger.title = "Rediger klar-tid";
+    rediger.addEventListener("click", () => redigerTid(k.id));
+
+    const slett = document.createElement("button");
+    slett.textContent = "❌";
+    slett.title = "Fjern kunde";
+    slett.addEventListener("click", () => fjern(k.id));
+
+    handling.appendChild(rediger);
+    handling.appendChild(slett);
+    tr.appendChild(handling);
+
+    tbody.appendChild(tr);
   });
 }
 </script>
 
 </body>
 </html>
-
 
 
 
