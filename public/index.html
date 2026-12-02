@@ -3,132 +3,35 @@
 <head>
 <meta charset="UTF-8">
 <title>Venteliste</title>
-
 <style>
-body {
-  margin: 0;
-  font-family: "Segoe UI", Arial, sans-serif;
-  background: #f1f3f5;
-  color: #1f1f1f;
-}
-
-/* LOGIN */
-.login-box {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-}
-
-.login-card {
-  background: white;
-  padding: 40px;
-  border-radius: 14px;
-  width: 320px;
-  box-shadow: 0 12px 30px rgba(0,0,0,.12);
-}
-
-.login-card h2 {
-  text-align: center;
-  margin-bottom: 25px;
-}
-
-.login-card input {
-  width: 100%;
-  padding: 11px;
-  margin-bottom: 14px;
-  border-radius: 8px;
-  border: 1px solid #ccc;
-}
-
-.login-card button {
-  width: 100%;
-  padding: 11px;
-  background: #4a90e2;
-  color: white;
-  border: none;
-  border-radius: 8px;
-}
-
-.about-link {
-  margin-top: 10px;
-  font-size: 12px;
-  color: #666;
-  cursor: pointer;
-}
-
-/* APP */
-.app {
-  display: none;
-  padding: 25px;
-}
-
-.top-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.top-bar-right {
-  display: flex;
-  gap: 10px;
-}
-
-.logout-btn {
-  background: none;
-  border: none;
-  color: #666;
-  cursor: pointer;
-}
-
-input {
-  padding: 8px;
-  margin: 6px 4px 6px 0;
-}
-
-table {
-  width: 100%;
-  margin-top: 18px;
-  border-collapse: collapse;
-  background: white;
-}
-
-th, td {
-  padding: 12px;
-  text-align: center;
-  border-bottom: 1px solid #ddd;
-}
-
-th { background: #e9ecef; }
-
-.gronn { background: #d4edda; }
-.gul   { background: #fff3cd; }
-.rod   { background: #f8d7da; }
-
-/* ABOUT MODAL */
-.modal {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,.4);
-  display: none;
-  justify-content: center;
-  align-items: center;
-}
-
-.modal-card {
-  background: white;
-  padding: 25px;
-  border-radius: 12px;
-  width: 320px;
-  text-align: center;
+body { margin:0; font-family:"Segoe UI",Arial,sans-serif; background:#f1f3f5; color:#1f1f1f; }
+.login-box { height:100vh; display:flex; flex-direction:column; justify-content:center; align-items:center; }
+.login-card { background:white; padding:40px; border-radius:14px; width:320px; box-shadow:0 12px 30px rgba(0,0,0,.12); }
+.login-card h2 { text-align:center; margin-bottom:25px; }
+.login-card input { width:100%; padding:11px; margin-bottom:14px; border-radius:8px; border:1px solid #ccc; box-sizing:border-box; }
+.login-card button { width:100%; padding:11px; background:#4a90e2; color:white; border:none; border-radius:8px; cursor:pointer; }
+.about-link { margin-top:10px; font-size:12px; color:#666; cursor:pointer; }
+.app { display:none; padding:25px; }
+.top-bar { display:flex; justify-content:space-between; align-items:center; }
+.top-bar-right { display:flex; gap:10px; flex-wrap:wrap; }
+.logout-btn { background:none; border:none; color:#666; cursor:pointer; }
+input { padding:8px; margin:6px 4px 6px 0; }
+table { width:100%; margin-top:18px; border-collapse:collapse; background:white; }
+th,td { padding:12px; text-align:center; border-bottom:1px solid #ddd; }
+th { background:#e9ecef; }
+.gronn { background:#d4edda; } .gul { background:#fff3cd; } .rod { background:#f8d7da; }
+.modal { position:fixed; inset:0; background:rgba(0,0,0,.4); display:none; justify-content:center; align-items:center; z-index:5; }
+.modal-card { background:white; padding:25px; border-radius:12px; width:320px; text-align:center; }
+@media(max-width:700px) {
+  .top-bar { align-items:flex-start; gap:12px; flex-direction:column; }
+  .app { padding:14px; overflow-x:auto; }
+  .top-bar-right { gap:6px; }
+  table { min-width:700px; }
 }
 </style>
 </head>
-
 <body>
 
-<!-- LOGIN -->
 <div class="login-box">
   <div class="login-card">
     <h2>Venteliste</h2>
@@ -139,12 +42,12 @@ th { background: #e9ecef; }
   <div class="about-link" onclick="openAbout()">Om systemet</div>
 </div>
 
-<!-- APP -->
 <div class="app">
   <div class="top-bar">
     <h2>Venteliste</h2>
     <div class="top-bar-right">
       <button onclick="openScreen()">📺 Storskjerm</button>
+      <button onclick="lagTvKode()">🔑 Koble til TV</button>
       <button onclick="openAbout()">Om</button>
       <button class="logout-btn" onclick="logout()">Logg ut</button>
     </div>
@@ -160,27 +63,17 @@ th { background: #e9ecef; }
   </div>
 
   <table>
-    <thead>
-      <tr>
-        <th>Ordre</th>
-        <th>Kunde</th>
-        <th>Reg.nr</th>
-        <th>Mek</th>
-        <th>Ventetid</th>
-        <th>Klar</th>
-        <th>Handling</th>
-      </tr>
-    </thead>
+    <thead><tr>
+      <th>Ordre</th><th>Kunde</th><th>Reg.nr</th><th>Mek</th>
+      <th>Ventetid</th><th>Klar</th><th>Handling</th>
+    </tr></thead>
     <tbody id="liste"></tbody>
   </table>
 </div>
 
-<!-- ABOUT -->
 <div class="modal" id="aboutModal" onclick="this.style.display='none'">
   <div class="modal-card" onclick="event.stopPropagation()">
-    <h3>Venteliste</h3>
-    <div id="aboutText"></div>
-    <br>
+    <h3>Venteliste</h3><div id="aboutText"></div><br>
     <button onclick="closeAbout()">Lukk</button>
   </div>
 </div>
@@ -190,65 +83,38 @@ th { background: #e9ecef; }
 let socket = null;
 let verkstedId = "";
 let sisteData = [];
-
 const el = id => document.getElementById(id);
 
-/* ABOUT */
 function openAbout() {
   fetch("/about")
     .then(r => r.json())
     .then(d => {
-      el("aboutText").innerHTML = `
-        Build: ${d.build}<br>
-        © ${d.year} ${d.author}<br>
-        <a href="mailto:${d.contact}">${d.contact}</a>
-      `;
+      el("aboutText").innerHTML =
+        `Build: ${d.build}<br>© ${d.year} ${d.author}<br><a href="mailto:${d.contact}">${d.contact}</a>`;
       el("aboutModal").style.display = "flex";
     })
     .catch(() => alert("Kunne ikke hente informasjon."));
 }
+function closeAbout() { el("aboutModal").style.display = "none"; }
 
-function closeAbout() {
-  el("aboutModal").style.display = "none";
-}
-
-/* SOCKET */
 function connectSocket() {
-  if (socket) {
-    socket.disconnect();
-  }
-
+  if (socket) socket.disconnect();
   socket = io();
-
-  socket.on("connect", () => {
-    socket.emit("join");
-  });
-
-  socket.on("oppdater", data => {
-    sisteData = data;
-    render();
-  });
-
-  socket.on("connect_error", () => {
-    console.warn("Kunne ikke koble til Venteliste.");
-  });
+  socket.on("connect", () => socket.emit("join"));
+  socket.on("oppdater", data => { sisteData = data; render(); });
+  socket.on("connect_error", () => console.warn("Kunne ikke koble til Venteliste."));
 }
 
-/* AUTOLOGIN */
 fetch("/session")
   .then(r => r.ok ? r.json() : Promise.reject())
   .then(d => start(d.verkstedId))
   .catch(() => {});
 
-/* LOGIN */
 function login() {
   fetch("/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      brukernavn: el("bruker").value,
-      pin: el("pin").value
-    })
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ brukernavn:el("bruker").value, pin:el("pin").value })
   })
   .then(async r => {
     const data = await r.json().catch(() => ({}));
@@ -258,166 +124,123 @@ function login() {
   .then(d => start(d.verkstedId))
   .catch(err => alert(err.message));
 }
-
-/* LOGOUT */
 function logout() {
-  fetch("/logout", { method: "POST" })
-    .finally(() => location.reload());
+  fetch("/logout", { method:"POST" }).finally(() => location.reload());
 }
-
-/* START */
 function start(id) {
   verkstedId = id;
-
-  el("login")?.style && (el("login").style.display = "none");
   document.querySelector(".login-box").style.display = "none";
   document.querySelector(".app").style.display = "block";
-
   connectSocket();
 }
 
-/* ÅPNE STORSKJERM */
+/* GAMMEL STORSKJERM-LENKE BEHOLDES */
 function openScreen() {
   const newWindow = window.open("about:blank", "_blank");
-
   if (!newWindow) {
     alert("Nettleseren blokkerte åpning av storskjermen. Tillat popup-vinduer.");
     return;
   }
-
   fetch("/display-link")
     .then(async r => {
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "Kunne ikke hente visningslenke.");
       return data;
     })
-    .then(data => {
-      newWindow.location.href = data.url;
-    })
-    .catch(err => {
-      newWindow.close();
-      alert(err.message);
-    });
+    .then(data => { newWindow.location.href = data.url; })
+    .catch(err => { newWindow.close(); alert(err.message); });
 }
 
-/* LEGG TIL KUNDE */
+/* NY: LAG ENGANGSKODE FOR TV */
+async function lagTvKode() {
+  try {
+    const r = await fetch("/tv-code", { method:"POST" });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || "Kunne ikke lage TV-kode.");
+
+    const message =
+      `TV-adresse:\n${data.tvUrl}\n\nEngangskode:\n${data.code}\n\nKoden utløper om 10 minutter og kan bare brukes én gang.`;
+    alert(message);
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
 function leggTil() {
   if (!socket || !socket.connected) {
     alert("Ikke tilkoblet serveren. Prøv igjen om litt.");
     return;
   }
-
   socket.emit("nyKunde", {
-    id: Date.now().toString(),
-    ordre: el("ordre").value,
-    navn: el("navn").value,
-    regnr: el("regnr").value,
-    mekaniker: el("mekaniker").value.toUpperCase(),
-    klarTid: el("klarTid").value,
-    startTid: Date.now()
+    id:Date.now().toString(),
+    ordre:el("ordre").value,
+    navn:el("navn").value,
+    regnr:el("regnr").value,
+    mekaniker:el("mekaniker").value.toUpperCase(),
+    klarTid:el("klarTid").value,
+    startTid:Date.now()
   });
-
   el("mekaniker").value = "";
 }
-
-/* REDIGER TID */
 function redigerTid(id) {
   const nyTid = prompt("Ny forventet klar (HH:MM)");
-
-  if (nyTid && /^\d{2}:\d{2}$/.test(nyTid)) {
-    socket.emit("redigerTid", { id, klarTid: nyTid });
-  } else if (nyTid) {
-    alert("Skriv tiden i formatet HH:MM.");
-  }
+  if (nyTid && /^\d{2}:\d{2}$/.test(nyTid)) socket.emit("redigerTid", { id, klarTid:nyTid });
+  else if (nyTid) alert("Skriv tiden i formatet HH:MM.");
 }
-
-/* FJERN KUNDE */
 function fjern(id) {
-  if (confirm("Vil du fjerne denne kunden fra ventelisten?")) {
-    socket.emit("fjernKunde", { id });
-  }
+  if (confirm("Vil du fjerne denne kunden fra ventelisten?")) socket.emit("fjernKunde", { id });
 }
 
-/* VIS KUNDER */
 setInterval(render, 30000);
-
 function render() {
   const tbody = el("liste");
+  if (!tbody) return;
   tbody.innerHTML = "";
 
   sisteData.forEach(k => {
     let cls = "gronn";
-
     if (k.klarTid) {
-      const [h, m] = k.klarTid.split(":");
+      const [h,m] = k.klarTid.split(":");
       const klar = new Date();
       klar.setHours(Number(h), Number(m), 0, 0);
-
       const diff = (klar - Date.now()) / 60000;
-
       if (diff < 0) cls = "rod";
       else if (diff <= 30) cls = "gul";
     }
 
     const tr = document.createElement("tr");
     tr.className = cls;
-
     const verdier = [
-      k.ordre || "",
-      k.navn || "",
-      k.regnr || "",
-      k.mekaniker || "",
+      k.ordre || "", k.navn || "", k.regnr || "", k.mekaniker || "",
       `${Math.floor((Date.now() - Number(k.startTid || Date.now())) / 60000)} min`,
       k.klarTid || ""
     ];
 
     verdier.forEach((verdi, index) => {
       const td = document.createElement("td");
-
       if (index === 3) {
         const strong = document.createElement("strong");
         strong.textContent = verdi;
         td.appendChild(strong);
-      } else {
-        td.textContent = verdi;
-      }
-
+      } else td.textContent = verdi;
       tr.appendChild(td);
     });
 
     const handling = document.createElement("td");
-
     const rediger = document.createElement("button");
     rediger.textContent = "✏️";
     rediger.title = "Rediger klar-tid";
     rediger.addEventListener("click", () => redigerTid(k.id));
-
     const slett = document.createElement("button");
     slett.textContent = "❌";
     slett.title = "Fjern kunde";
     slett.addEventListener("click", () => fjern(k.id));
-
     handling.appendChild(rediger);
     handling.appendChild(slett);
     tr.appendChild(handling);
-
     tbody.appendChild(tr);
   });
 }
 </script>
-
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-

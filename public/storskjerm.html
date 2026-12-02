@@ -3,69 +3,23 @@
 <head>
 <meta charset="UTF-8">
 <title>Venteliste</title>
-
 <style>
-body {
-  margin: 0;
-  font-family: "Segoe UI", Arial, sans-serif;
-  background: #1b1e23;
-  color: white;
-}
-
-h1 {
-  text-align: center;
-  margin: 20px;
-}
-
-table {
-  width: 95%;
-  margin: auto;
-  border-collapse: collapse;
-  font-size: 22px;
-}
-
-th, td {
-  padding: 16px;
-  text-align: center;
-}
-
-th {
-  background: #2a2f36;
-}
-
-.gronn { background: #1e7f43; }
-.gul   { background: #c9a227; color: black; }
-.rod   { background: #9c1f1f; }
-
-#feil {
-  text-align: center;
-  margin: 30px;
-  color: #ffb3b3;
-  font-size: 20px;
-}
+body { margin:0; font-family:"Segoe UI",Arial,sans-serif; background:#1b1e23; color:white; }
+h1 { text-align:center; margin:20px; }
+table { width:95%; margin:auto; border-collapse:collapse; font-size:22px; }
+th,td { padding:16px; text-align:center; }
+th { background:#2a2f36; }
+.gronn { background:#1e7f43; } .gul { background:#c9a227; color:black; } .rod { background:#9c1f1f; }
+#feil { text-align:center; margin:30px; color:#ffb3b3; font-size:20px; }
 </style>
 </head>
-
 <body>
-
 <h1>Ventekunder</h1>
-
 <div id="feil"></div>
-
 <table>
-<thead>
-<tr>
-  <th>Ordre</th>
-  <th>Kunde</th>
-  <th>Reg.nr</th>
-  <th>Mek</th>
-  <th>Ventetid</th>
-  <th>Klar</th>
-</tr>
-</thead>
+<thead><tr><th>Ordre</th><th>Kunde</th><th>Reg.nr</th><th>Mek</th><th>Ventetid</th><th>Klar</th></tr></thead>
 <tbody id="liste"></tbody>
 </table>
-
 <script src="/socket.io/socket.io.js"></script>
 <script>
 const token = new URLSearchParams(location.search).get("token");
@@ -73,87 +27,51 @@ let socket = null;
 let kunder = [];
 
 if (!token) {
-  document.getElementById("feil").textContent =
-    "Ugyldig visningslenke. Kontakt verkstedet.";
+  document.getElementById("feil").textContent = "Ugyldig visningslenke. Kontakt verkstedet.";
 } else {
-  socket = io({
-    auth: {
-      displayToken: token
-    }
-  });
-
+  socket = io({ auth:{ displayToken:token } });
   socket.on("connect", () => {
     document.getElementById("feil").textContent = "";
     socket.emit("join");
   });
-
   socket.on("connect_error", () => {
-    document.getElementById("feil").textContent =
-      "Kunne ikke koble til visningen. Kontroller visningslenken.";
+    document.getElementById("feil").textContent = "Kunne ikke koble til visningen. Kontroller visningslenken.";
   });
-
-  socket.on("oppdater", data => {
-    kunder = data;
-    render();
-  });
+  socket.on("oppdater", data => { kunder = data; render(); });
 }
-
 setInterval(render, 30000);
-
 function render() {
   const tbody = document.getElementById("liste");
   tbody.innerHTML = "";
-
   kunder.forEach(k => {
     let cls = "gronn";
-
     if (k.klarTid) {
-      const [h, m] = k.klarTid.split(":");
+      const [h,m] = k.klarTid.split(":");
       const klar = new Date();
       klar.setHours(Number(h), Number(m), 0, 0);
-
       const diff = (klar - Date.now()) / 60000;
-
       if (diff < 0) cls = "rod";
       else if (diff <= 30) cls = "gul";
     }
-
     const tr = document.createElement("tr");
     tr.className = cls;
-
-    const verdier = [
-      k.ordre || "",
-      k.navn || "",
-      k.regnr || "",
-      k.mekaniker || "",
+    const values = [
+      k.ordre || "", k.navn || "", k.regnr || "", k.mekaniker || "",
       `${Math.floor((Date.now() - Number(k.startTid || Date.now())) / 60000)} min`,
       k.klarTid || ""
     ];
-
-    verdier.forEach((verdi, index) => {
+    values.forEach((value,index) => {
       const td = document.createElement("td");
-
       if (index === 3) {
         const strong = document.createElement("strong");
-        strong.textContent = verdi;
+        strong.textContent = value;
         td.appendChild(strong);
-      } else {
-        td.textContent = verdi;
-      }
-
+      } else td.textContent = value;
       tr.appendChild(td);
     });
-
     tbody.appendChild(tr);
   });
 }
 </script>
-
 </body>
 </html>
-
-
-
-
-
-
